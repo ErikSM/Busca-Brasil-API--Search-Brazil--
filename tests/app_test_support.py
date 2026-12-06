@@ -31,7 +31,7 @@ class AppHarness:
         self.window.destroy.side_effect = self._destroy
         self.factories = {
             name: MainThreadMock(side_effect=lambda *args, **kwargs: MainThreadMock())
-            for name in ("Label", "Entry", "Listbox", "Scrollbar", "Button", "Text", "Toplevel", "Frame")
+            for name in ("Label", "Entry", "Listbox", "Scrollbar", "Button", "Text", "Toplevel", "Frame", "Menu")
         }
         self.factories["Tk"] = MainThreadMock(return_value=self.window)
         self.factories["Toplevel"].side_effect = self._toplevel
@@ -42,6 +42,13 @@ class AppHarness:
 
     def patch_widgets(self):
         return patch.multiple("app.App", **self.factories)
+
+    def create_navigation(self):
+        from app import menus
+
+        with patch.multiple("app.menus", **{
+                name: self.factories[name] for name in ("Button", "Label", "Menu")}):
+            menus.create_menus(self.app)
 
     def _entry(self, master, *args, **kwargs):
         entry = MainThreadMock()

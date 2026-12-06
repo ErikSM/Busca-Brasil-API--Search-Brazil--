@@ -8,6 +8,7 @@ class AppearanceTests(unittest.TestCase):
     def setUp(self):
         self.gui = AppHarness()
         self.app = self.gui.app
+        self.gui.create_navigation()
 
     def options(self, name, index=-1):
         return self.gui.factories[name].call_args_list[index].kwargs
@@ -24,7 +25,7 @@ class AppearanceTests(unittest.TestCase):
 
     def test_panels_and_root_use_palette(self):
         self.app.window.config.assert_called_with(bg=configuration.colors['background'])
-        self.assertEqual(self.gui.factories['Frame'].call_count, 3)
+        self.assertEqual(self.gui.factories['Frame'].call_count, 4)
         for item in self.gui.factories['Frame'].call_args_list:
             self.assertEqual(item.kwargs['bg'], configuration.colors['panel'])
             self.assertEqual(item.kwargs['highlightbackground'], configuration.colors['border'])
@@ -52,14 +53,14 @@ class AppearanceTests(unittest.TestCase):
             self.assertEqual(self.options(widget, index)['font'], fonts[font])
 
     def test_button_is_highlighted_and_keeps_search_command(self):
-        options = self.options('Button')
+        options = self.options('Button', 0)
         self.assertEqual(options['text'], 'Consultar')
         self.assertEqual(options['command'], self.app.search)
         self.assertEqual(options['bg'], configuration.colors['accent'])
         self.assertEqual(options['fg'], configuration.colors['on_accent'])
         self.assertGreaterEqual(options['padx'], 12)
         self.assertGreaterEqual(options['pady'], 6)
-        self.assertEqual(len(self.gui.buttons), 1)
+        self.assertEqual(len(self.gui.buttons), 9)
         self.assertIs(self.app.botao, self.gui.buttons[0])
 
     def test_information_and_disabled_context_are_legible(self):

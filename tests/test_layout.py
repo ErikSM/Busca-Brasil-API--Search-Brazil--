@@ -9,15 +9,16 @@ class LayoutTests(unittest.TestCase):
     def setUp(self):
         self.gui = AppHarness()
         self.app = self.gui.app
+        self.gui.create_navigation()
 
     def test_root_prioritizes_results_and_expands_content(self):
         self.app.window.columnconfigure.assert_has_calls([
-            call(0, weight=1), call(1, weight=3)])
+            call(0, weight=0), call(1, weight=1), call(2, weight=3)])
         self.app.window.rowconfigure.assert_has_calls([
             call(0, weight=3), call(1, weight=1)])
 
     def test_panels_and_content_expand(self):
-        for panel in (self.app.operations_frame, self.app.results_frame,
+        for panel in (self.app.navigation_frame, self.app.operations_frame, self.app.results_frame,
                       self.app.information_frame):
             self.assertEqual(panel.grid.call_args.kwargs['sticky'], 'nsew')
             panel.columnconfigure.assert_called_with(0, weight=1)
@@ -27,10 +28,10 @@ class LayoutTests(unittest.TestCase):
         for widget in (self.app.listbox_left, self.app.listbox_right, self.app.text):
             self.assertEqual(widget.grid.call_args.kwargs['sticky'], 'nsew')
 
-    def test_only_functional_query_button_remains(self):
-        self.assertEqual(len(self.gui.buttons), 1)
+    def test_query_button_remains_alongside_eight_categories(self):
+        self.assertEqual(len(self.gui.buttons), 9)
         self.assertIs(self.gui.buttons[0], self.app.botao)
-        self.assertEqual(self.gui.factories['Button'].call_args.kwargs['command'],
+        self.assertEqual(self.gui.factories['Button'].call_args_list[0].kwargs['command'],
                          self.app.search)
 
     def test_scrollbars_connect_both_directions(self):
@@ -59,4 +60,4 @@ class LayoutTests(unittest.TestCase):
         self.assertIs(self.app.entry, self.gui.entries[0])
         self.app.listbox_left.bind.assert_called_once_with(
             '<<ListboxSelect>>', self.app._on_operation_selected)
-        self.assertEqual(self.gui.factories['Label'].call_count, 2)
+        self.assertEqual(self.gui.factories['Label'].call_count, 3)

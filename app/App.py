@@ -43,6 +43,8 @@ class App:
         self.strings = strings
 
         self.dict_selected = None
+        self.selected_category = None
+        self.category_buttons = {}
 
         self.api_address = None
         self.api_need_complement = None
@@ -69,6 +71,7 @@ class App:
         self.window.bind("<Destroy>", self._on_window_destroy, add="+")
         self.window.title('Busca Brasil')
         self.window.resizable(True, True)
+        self.window.minsize(860, 600)
         surface_style = dict(
             bg=self.color['surface'], fg=self.color['text'], relief=FLAT,
             highlightbackground=self.color['border'],
@@ -82,26 +85,32 @@ class App:
 
         self.window.config(bg=self.color['background'])
 
-        self.window.columnconfigure(0, weight=1)
-        self.window.columnconfigure(1, weight=3)
+        self.window.columnconfigure(0, weight=0)
+        self.window.columnconfigure(1, weight=1)
+        self.window.columnconfigure(2, weight=3)
         self.window.rowconfigure(0, weight=3)
         self.window.rowconfigure(1, weight=1)
 
+        self.navigation_frame = Frame(self.window, bg=self.color['panel'], padx=8, pady=8,
+                                      highlightbackground=self.color['border'], highlightthickness=1)
+        self.navigation_frame.grid(row=0, column=0, sticky="nsew", padx=8, pady=8)
+        self.navigation_frame.columnconfigure(0, weight=1)
+
         self.operations_frame = Frame(self.window, bg=self.color['panel'], padx=8, pady=8,
                                       highlightbackground=self.color['border'], highlightthickness=1)
-        self.operations_frame.grid(row=0, column=0, sticky="nsew", padx=8, pady=8)
+        self.operations_frame.grid(row=0, column=1, sticky="nsew", padx=8, pady=8)
         self.operations_frame.columnconfigure(0, weight=1)
         self.operations_frame.rowconfigure(2, weight=1)
 
         self.results_frame = Frame(self.window, bg=self.color['panel'], padx=8, pady=8,
                                       highlightbackground=self.color['border'], highlightthickness=1)
-        self.results_frame.grid(row=0, column=1, sticky="nsew", padx=8, pady=8)
+        self.results_frame.grid(row=0, column=2, sticky="nsew", padx=8, pady=8)
         self.results_frame.columnconfigure(0, weight=1)
         self.results_frame.rowconfigure(1, weight=1)
 
         self.information_frame = Frame(self.window, bg=self.color['panel'], padx=8, pady=8,
                                       highlightbackground=self.color['border'], highlightthickness=1)
-        self.information_frame.grid(row=1, column=0, columnspan=2,
+        self.information_frame.grid(row=1, column=0, columnspan=3,
                                     sticky="nsew", padx=8, pady=8)
         self.information_frame.columnconfigure(0, weight=1)
         self.information_frame.rowconfigure(0, weight=1)
@@ -111,14 +120,14 @@ class App:
                                 font=fonts['title'], pady=8)
         self.label_left.grid(row=0, column=0, columnspan=2)
 
-        self.entry = Entry(self.operations_frame, width=41, bd=0, state=DISABLED,
+        self.entry = Entry(self.operations_frame, width=34, bd=0, state=DISABLED,
                            font=fonts['controls'],
                            disabledbackground=self.color['panel'],
                            disabledforeground=self.color['secondary'],
                            **surface_style)
         self.entry.grid(row=1, column=0, sticky="ew", pady=(0, 8))
 
-        self.listbox_left = Listbox(self.operations_frame, height=18, width=41, bd=0,
+        self.listbox_left = Listbox(self.operations_frame, height=14, width=34, bd=0,
                                     font=fonts['controls'],
                                     **surface_style)
         self.listbox_left.grid(row=2, column=0, sticky="nsew")
@@ -142,7 +151,7 @@ class App:
                                 font=fonts['title'], pady=8)
         self.label_right.grid(row=0, column=0, columnspan=2)
 
-        self.listbox_right = Listbox(self.results_frame, height=22, width=111, bd=0,
+        self.listbox_right = Listbox(self.results_frame, height=18, width=42, bd=0,
                                      font=fonts['technical'],
                                      **surface_style)
         self.listbox_right.grid(row=1, column=0, sticky="nsew")
@@ -156,15 +165,24 @@ class App:
         self.results_x_scrollbar.grid(row=2, column=0, sticky="ew")
         self.listbox_right.config(xscrollcommand=self.results_x_scrollbar.set)
 
-        self.text = Text(self.information_frame, height=10, width=145, bd=0,
+        self.text = Text(self.information_frame, height=6, width=1, bd=0,
+                         state=DISABLED, takefocus=0,
                          font=fonts['technical'], padx=8, pady=8,
                          insertbackground=self.color['text'],
                          **surface_style)
         self.text.grid(row=0, column=0, sticky="nsew")
+        self.text.bind("<Tab>", self._leave_information)
+        for sequence in ("<Shift-Tab>", "<ISO_Left_Tab>"):
+            self.text.bind(sequence, lambda event: self._leave_information(event, reverse=True))
         y_axis = Scrollbar(self.information_frame, orient=VERTICAL, command=self.text.yview,
                            **scrollbar_style)
         y_axis.grid(row=0, column=1, sticky=N + S)
         self.text.config(yscrollcommand=y_axis.set)
+
+    def _leave_information(self, event, reverse=False):
+        target = event.widget.tk_focusPrev() if reverse else event.widget.tk_focusNext()
+        target.focus_set()
+        return "break"
 
     def clear(self, text_field="all"):
         if text_field in ("all", "listbox left"):
@@ -172,8 +190,14 @@ class App:
             self._close_quick_window()
         self.entry.config(state=NORMAL)
 
+        if text_field in ("all", "text"):
+            self.text.config(state=NORMAL)
+            try:
+                self.text.delete(1.0, END)
+            finally:
+                self.text.config(state=DISABLED)
+
         if text_field == "all":
-            self.text.delete(1.0, END)
             self.listbox_right.delete(0, END)
             self.listbox_left.delete(0, END)
             self.entry.delete(0, END)
@@ -181,8 +205,6 @@ class App:
             self.listbox_left.delete(0, END)
         elif text_field == "listbox right":
             self.listbox_right.delete(0, END)
-        elif text_field == "text":
-            self.text.delete(1.0, END)
         elif text_field == "entry":
             self.entry.delete(0, END)
         else:
@@ -191,7 +213,11 @@ class App:
         self.entry.config(state=DISABLED)
 
     def print_text(self, text):
-        self.text.insert(END, text)
+        self.text.config(state=NORMAL)
+        try:
+            self.text.insert(END, text)
+        finally:
+            self.text.config(state=DISABLED)
 
     def print_entry(self, text):
         self.entry.config(state=NORMAL)
