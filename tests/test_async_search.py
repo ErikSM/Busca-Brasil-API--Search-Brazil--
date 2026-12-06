@@ -66,7 +66,7 @@ class AsyncSearchTests(unittest.TestCase):
         dialog = self.app.field_toplevel
         entry = self.gui.entries[-1]
         entry.get.return_value = value
-        return dialog, entry, self.gui.buttons[-1].invoke
+        return dialog, entry, self.gui.form_button(entry, "Consultar").invoke
 
     def test_list_and_dictionary_formatting_on_main_thread(self):
         for response, expected in (
@@ -309,11 +309,13 @@ class AsyncSearchTests(unittest.TestCase):
             "Produto por codigo": ("0101.21.00", "01012100"),
             "Taxa por sigla": (" selic ", "SELIC"),
         }
+        exercised = set()
         for catalog, _ in menus.menus_list.values():
             for operation, (url, needs_parameter, _) in catalog.items():
                 if not needs_parameter:
                     continue
                 with self.subTest(operation=operation):
+                    exercised.add(operation)
                     raw, normalized = values[operation]
                     dialog, entry, submit = self.parameter_form(raw, operation, catalog)
                     self.open_dict.reset_mock()
@@ -328,14 +330,16 @@ class AsyncSearchTests(unittest.TestCase):
                     self.open_dict.assert_called_once_with(url, normalized)
                     dialog.destroy.assert_called_once()
 
-    def test_invalid_parameter_creates_no_worker_and_closes_dialog(self):
+        self.assertEqual(exercised, set(values))
+
+    def test_invalid_parameter_creates_no_worker_and_keeps_dialog(self):
         dialog, entry, submit = self.parameter_form("invalid")
         submit()
         self.open_dict.assert_not_called()
         self.assertFalse(self.gui.threads)
         self.assertFalse(self.gui.pending)
-        dialog.destroy.assert_called_once()
-        self.assertIsNone(self.app.field_toplevel)
+        dialog.destroy.assert_not_called()
+        self.assertIs(self.app.field_toplevel, dialog)
 
     def test_parameter_list_dictionary_and_empty_results_are_formatted(self):
         for response, expected in (
@@ -429,7 +433,7 @@ class AsyncSearchTests(unittest.TestCase):
         submit()
         self.assertEqual(len(self.gui.threads), 1)
         self.assertFalse(self.gui.pending)
-        dialog.destroy.assert_called_once()
+        dialog.destroy.assert_not_called()
         self.app.query_progress.stop.assert_called_once_with()
         self.app.label_right.configure.assert_called_with(fg=self.app.color['warning'])
         release.set()
@@ -685,7 +689,10 @@ class AsyncSearchTests(unittest.TestCase):
                     entry.get.return_value = "invalid"
                     submit()
                 self.assertFalse(self.gui.pending)
-                dialog.destroy.assert_called_once()
+                if change == "invalid input":
+                    dialog.destroy.assert_not_called()
+                else:
+                    dialog.destroy.assert_called_once()
                 for key in ("001", "002"):
                     gates[key][1].set()
                 self.gui.finish_workers(self)

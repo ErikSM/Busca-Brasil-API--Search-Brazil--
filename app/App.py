@@ -1,3 +1,4 @@
+import sys
 from tkinter import *
 from tkinter.ttk import Progressbar, Style
 from queue import Empty, Queue
@@ -30,6 +31,37 @@ def query_error_message(error):
         if status in messages:
             return messages[status]
     return "Ocorreu um erro inesperado. Tente novamente."
+
+
+def _dialog_work_area(parent, dialog):
+    """Work rectangle and space occupied by the native window frame."""
+    if sys.platform == "win32":
+        from ctypes import Structure, byref, sizeof, windll
+        from ctypes.wintypes import DWORD, HANDLE, HWND, RECT
+
+        class MonitorInfo(Structure):
+            _fields_ = [("size", DWORD), ("monitor", RECT), ("work", RECT), ("flags", DWORD)]
+
+        user32 = windll.user32
+        user32.MonitorFromWindow.restype = HANDLE
+        monitor = user32.MonitorFromWindow(HWND(parent.winfo_id()), 2)  # nearest monitor
+        info = MonitorInfo()
+        info.size = sizeof(info)
+        if user32.GetMonitorInfoW(HANDLE(monitor), byref(info)):
+            # Reserve a standard decorated frame before the new window is mapped.
+            frame = RECT()
+            overlapped_window = 0x00CF0000  # WS_OVERLAPPEDWINDOW
+            if hasattr(user32, "AdjustWindowRectExForDpi"):
+                dpi = user32.GetDpiForWindow(HWND(parent.winfo_id()))
+                user32.AdjustWindowRectExForDpi(byref(frame), overlapped_window, False, 0, dpi)
+            else:
+                user32.AdjustWindowRectEx(byref(frame), overlapped_window, False, 0)
+            work = info.work
+            return (work.left, work.top, work.right, work.bottom,
+                    frame.right - frame.left, frame.bottom - frame.top)
+
+    left, top = dialog.winfo_vrootx(), dialog.winfo_vrooty()
+    return left, top, left + dialog.winfo_vrootwidth(), top + dialog.winfo_vrootheight(), 0, 0
 
 
 class App:
@@ -412,42 +444,91 @@ class App:
         self.selected_operation = search
         dialog = self.field_toplevel = Toplevel(self.window)
         self._quick_selection = self.listbox_left.curselection()
-        dialog.protocol("WM_DELETE_WINDOW", lambda: self._close_quick_window(dialog))
         dialog.bind("<Destroy>", self._on_window_destroy, add="+")
+        dialog.withdraw()
+        dialog.title(search)
+        dialog.resizable(False, False)
+        panel = self.color['panel']
+        dialog.config(bg=panel)
+        body = Frame(dialog, bg=panel, padx=16, pady=12)
+        body.grid()
+        body.columnconfigure(0, weight=1)
 
-        self.field_toplevel.title(f"{search}")
-        self.field_toplevel.resizable(False, False)
-        self.field_toplevel.geometry("500x85+300+250")
-        self.field_toplevel.config(bg=self.color['grey'])
+        title = Label(body, text=search, bg=panel, fg=self.color['text'], font=fonts['title'])
+        title.grid(row=0, column=0, columnspan=2, sticky="w")
+        instruction = Label(body, text="Informe o parâmetro da consulta.", bg=panel,
+                            fg=self.color['secondary'], font=fonts['controls'])
+        instruction.grid(row=1, column=0, columnspan=2, sticky="w", pady=(8, 4))
 
-        Label(self.field_toplevel, text=f"Digite - ({search}):",
-              bg=self.color['grey'], fg=self.color['white']).pack(side=LEFT)
+        focus_style = dict(font=fonts['controls'], takefocus=1, bd=0, relief=FLAT,
+                           highlightbackground=self.color['border'],
+                           highlightcolor=self.color['accent'], highlightthickness=2)
+        entry = Entry(body, width=40, bg=self.color['surface'], fg=self.color['text'],
+                      insertbackground=self.color['text'], selectbackground=self.color['accent'],
+                      selectforeground=self.color['on_accent'], **focus_style)
+        entry.grid(row=2, column=0, columnspan=2, sticky="ew", ipady=4)
+        feedback = Label(body, text="", bg=panel, fg=self.color['error'], font=fonts['controls'],
+                         height=2, width=1, anchor="nw", justify=LEFT)
+        feedback.grid(row=3, column=0, columnspan=2, sticky="ew", pady=4)
 
-        entry = Entry(self.field_toplevel)
-        entry.pack(side=LEFT)
+        def submit(event=None):
+            self._get_to_quick_window(entry, dialog, feedback)
+            return "break"
 
-        Button(self.field_toplevel, text="OK",
-               command=lambda: self._get_to_quick_window(entry, dialog)).pack(side=LEFT)
+        def cancel(event=None):
+            self._close_quick_window(dialog)
+            return "break"
 
-    def _get_to_quick_window(self, entry: Entry, dialog=None):
-        if (self._closed or self.field_toplevel is None
-                or (dialog is not None and dialog is not self.field_toplevel)):
+        buttons = dict(activebackground=self.color['secondary'], activeforeground=self.color['on_accent'],
+                       padx=12, pady=5, **focus_style)
+        confirm = Button(body, text="Consultar", command=submit, bg=self.color['accent'],
+                         fg=self.color['on_accent'], **buttons)
+        confirm.grid(row=4, column=0, sticky="e", padx=(0, 6))
+        dismiss = Button(body, text="Cancelar", command=cancel, bg=self.color['surface'],
+                         fg=self.color['text'], **buttons)
+        dismiss.grid(row=4, column=1)
+        # Handle Return before the native Button class can also invoke a command.
+        entry.bind("<Return>", submit)
+        confirm.bind("<Return>", submit)
+        dismiss.bind("<Return>", cancel)
+        dialog.bind("<Escape>", cancel)
+        dialog.protocol("WM_DELETE_WINDOW", cancel)
+
+        dialog.update_idletasks()
+        feedback.configure(wraplength=entry.winfo_reqwidth() - 4)
+        width, height = dialog.winfo_reqwidth(), dialog.winfo_reqheight()
+        dialog.minsize(width, height)
+        left, top, right, bottom, frame_w, frame_h = _dialog_work_area(self.window, dialog)
+        width += frame_w
+        height += frame_h
+        x = self.window.winfo_rootx() + (self.window.winfo_width() - width) // 2
+        y = self.window.winfo_rooty() + (self.window.winfo_height() - height) // 2
+        x = max(left, min(x, right - width))
+        y = max(top, min(y, bottom - height))
+        dialog.geometry(f"+{x}+{y}")
+        dialog.deiconify()
+        entry.focus_set()
+
+    def _get_to_quick_window(self, entry, dialog, feedback):
+        if self._closed or dialog is not self.field_toplevel:
             return
-        self._invalidate_query()
-        self.clear("listbox right")
-        self.captured_to_toplevel = entry.get()
-
+        value = entry.get()
         validator = VALIDATORS.get(self.selected_operation)
         if validator is not None:
             try:
-                self.captured_to_toplevel = validator(self.captured_to_toplevel)
+                value = validator(value)
             except ValueError as ex:
-                self.clear("text")
-                self.print_text(str(ex))
+                self._invalidate_query()
+                self.clear("listbox right")
+                feedback.config(text=str(ex))
                 self._query_status("Entrada inválida.", "warning")
-                self._close_quick_window()
+                entry.focus_set()
                 return
 
+        if self._query_results is not None and value == self.captured_to_toplevel:
+            return
+        feedback.config(text="")
+        self.captured_to_toplevel = value
         self.clear("entry")
         self.print_entry(f'../{self.selected_operation}>')
         self.print_entry(self.captured_to_toplevel)

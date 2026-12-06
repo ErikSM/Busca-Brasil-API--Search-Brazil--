@@ -21,6 +21,7 @@ class AppHarness:
         self.threads = []
         self.dialogs = []
         self.entries = []
+        self.labels = []
         self.buttons = []
         self.live_dialogs = set()
         self.destroyed = False
@@ -33,8 +34,14 @@ class AppHarness:
             name: MainThreadMock(side_effect=lambda *args, **kwargs: MainThreadMock())
             for name in ("Label", "Entry", "Listbox", "Scrollbar", "Button", "Text", "Toplevel", "Frame", "Menu", "Progressbar", "Style")
         }
+        self.window.winfo_width.return_value = 1000
+        self.window.winfo_height.return_value = 700
+        self.window.winfo_rootx.return_value = 100
+        self.window.winfo_rooty.return_value = 50
+        self.factories["_dialog_work_area"] = Mock(return_value=(0, 0, 1920, 1040, 16, 38))
         self.factories["Tk"] = MainThreadMock(return_value=self.window)
         self.factories["Toplevel"].side_effect = self._toplevel
+        self.factories["Label"].side_effect = self._label
         self.factories["Entry"].side_effect = self._entry
         self.factories["Button"].side_effect = self._button
         with self.patch_widgets():
@@ -50,21 +57,35 @@ class AppHarness:
                 name: self.factories[name] for name in ("Button", "Label", "Menu")}):
             menus.create_menus(self.app)
 
+    def _label(self, master, **kwargs):
+        label = MainThreadMock()
+        self.labels.append((master, kwargs, label))
+        return label
+
     def _entry(self, master, *args, **kwargs):
         entry = MainThreadMock()
         object.__setattr__(entry, "master", master)
+        entry.winfo_reqwidth.return_value = 360
         self.entries.append(entry)
         return entry
 
     def _button(self, master=None, *args, **kwargs):
         button = MainThreadMock()
+        object.__setattr__(button, "master", master)
+        button.cget.side_effect = kwargs.__getitem__
         button.invoke.side_effect = kwargs.get("command")
         self.buttons.append(button)
         return button
 
+    def form_button(self, entry, label):
+        return next(button for button in self.buttons
+                    if button.master is entry.master and button.cget("text") == label)
+
     def _toplevel(self, master=None):
         dialog = MainThreadMock()
         object.__setattr__(dialog, "master", master)
+        dialog.winfo_reqwidth.return_value = 400
+        dialog.winfo_reqheight.return_value = 200
         self.dialogs.append(dialog)
         self.live_dialogs.add(id(dialog))
 
@@ -92,7 +113,8 @@ class AppHarness:
     def emit(self, widget, sequence):
         for binding in widget.bind.call_args_list:
             if binding.args[0] == sequence:
-                binding.args[1](SimpleNamespace(widget=widget))
+                if binding.args[1](SimpleNamespace(widget=widget)) == "break":
+                    return "break"
 
     def _destroy(self):
         for dialog in self.dialogs:

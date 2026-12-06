@@ -314,11 +314,14 @@ class InputValidationTests(unittest.TestCase):
                 app.listbox_right = Mock()
                 app.api_address = "https://example.test/api"
 
-                app._get_to_quick_window(Mock(get=Mock(return_value=value)))
+                feedback = Mock()
+                app._get_to_quick_window(Mock(get=Mock(return_value=value)), dialog, feedback)
 
                 open_dict.assert_not_called()
-                app.print_text.assert_called_once()
-                dialog.destroy.assert_called_once()
+                with self.assertRaises(ValueError) as rejected:
+                    VALIDATORS[operation](value)
+                feedback.config.assert_called_once_with(text=str(rejected.exception))
+                dialog.destroy.assert_not_called()
 
     def test_cptec_rejects_controls_at_edges(self):
         for value in ("Rio\n", "\tRio", "Rio\t", "Rio\r"):
@@ -377,7 +380,7 @@ class InputValidationTests(unittest.TestCase):
         app.captured_to_toplevel = None
         app.selected_operation = operation
         with patch("app.App.Thread", side_effect=gui.new_thread):
-            app._get_to_quick_window(Mock(get=Mock(return_value="  ")))
+            app._get_to_quick_window(Mock(get=Mock(return_value="  ")), app.field_toplevel, Mock())
         gui.finish_workers(self)
         gui.run_next()
         open_dict.assert_called_once_with(addresses.fipe_vehicles[operation][0], "")
