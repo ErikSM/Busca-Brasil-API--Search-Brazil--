@@ -18,6 +18,9 @@ colors.update({
     'secondary': '#CBD5E1',
     'accent': '#60A5FA',
     'on_accent': '#111827',
+    'success': '#86EFAC',
+    'error': '#FCA5A5',
+    'warning': '#FDE68A',
     'border': '#334155',
 })
 

@@ -31,16 +31,20 @@ class FeedbackTests(test_async_search.AsyncSearchTests):
                 self.open_dict.return_value = result
                 self.select()
                 self.app.label_right.config.assert_called_with(text='Consultando...')
+                self.assertTrue(self.app._progress_active)
                 self.complete()
+                self.assertFalse(self.app._progress_active)
                 self.app.label_right.config.assert_called_with(
                     text='Consulta concluída.' if result else 'Nenhum resultado encontrado.')
 
     def test_waiting_cancel_and_stale_status(self):
         dialog, entry, submit, gates, activity, workers = self.saturated_parameter_requests()
         self.app.label_right.config.assert_called_with(text='Aguardando disponibilidade para consultar...')
+        self.assertTrue(self.app._progress_active)
         stale, args = next(iter(self.gui.pending.values()))
         self.gui.close(dialog)
         self.app.label_right.config.assert_called_with(text='Consulta cancelada.')
+        self.assertFalse(self.app._progress_active)
         self.app.label_right.reset_mock()
         for key in ('001', '002'):
             gates[key][1].set()

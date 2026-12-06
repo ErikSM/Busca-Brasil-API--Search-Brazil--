@@ -42,7 +42,9 @@ class IncrementalDisplayTests(test_async_search.AsyncSearchTests):
         self.app.label_right.reset_mock()
         before = dict(self.gui.pending)
         callback, args = stale
+        self.app.query_progress.reset_mock()
         callback(*args)
+        self.assertFalse(self.app.query_progress.mock_calls)
         self.app.listbox_right.insert.assert_not_called()
         self.app.label_right.config.assert_not_called()
         self.assertEqual(self.gui.pending, before)
@@ -67,6 +69,20 @@ class IncrementalDisplayTests(test_async_search.AsyncSearchTests):
                 self.assertEqual(self.app.listbox_right.insert.call_args_list, expected)
                 self.app.label_right.config.assert_called_with(text="Consulta concluída.")
                 self.assertEqual(len(self.gui.threads), worker_count + 1)
+
+    def test_progress_spans_http_and_all_display_batches(self):
+        progress = self.app.query_progress
+        factory = self.gui.factories['Progressbar']
+        self.assertEqual(factory.call_args.args, (self.app.results_frame,))
+        self.assertEqual(factory.call_args.kwargs['mode'], 'indeterminate')
+        progress.start.assert_not_called()
+        self.start_display()
+        progress.start.assert_called_once_with()
+        progress.stop.assert_not_called()
+        self.drain_display()
+        progress.start.assert_called_once_with()
+        progress.stop.assert_called_once_with()
+        self.app.label_right.configure.assert_called_with(fg=self.app.color['success'])
 
     def test_another_callback_runs_between_batches(self):
         self.start_display()

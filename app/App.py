@@ -1,4 +1,5 @@
 from tkinter import *
+from tkinter.ttk import Progressbar, Style
 from queue import Empty, Queue
 from threading import Thread
 from time import perf_counter
@@ -151,6 +152,21 @@ class App:
                                 font=fonts['title'], pady=8)
         self.label_right.grid(row=0, column=0, columnspan=2)
 
+        style = Style(self.window)
+        progress_style = 'Query.Horizontal.TProgressbar'
+        # Use colorable elements only for this widget, including on Windows.
+        for element in ('trough', 'pbar'):
+            style.element_create('Query.' + element, 'from', 'clam',
+                                 'Horizontal.Progressbar.' + element)
+        style.layout(progress_style, [('Query.trough', {'sticky': 'nswe', 'children': [
+            ('Query.pbar', {'side': 'left', 'sticky': 'ns'})]})])
+        style.configure(progress_style, background=self.color['accent'],
+                        troughcolor=self.color['surface'], thickness=5)
+        self.query_progress = Progressbar(self.results_frame, mode='indeterminate',
+                                         style=progress_style, takefocus=False)
+        self.query_progress.grid(row=3, column=0, sticky='ew', pady=(4, 0))
+        self._progress_active = False
+
         self.listbox_right = Listbox(self.results_frame, height=18, width=42, bd=0,
                                      font=fonts['technical'],
                                      **surface_style)
@@ -257,6 +273,19 @@ class App:
                 self.print_entry(f'../{selected}>')
                 self._quick_window(selected)
 
+    def _query_status(self, message, color, active=False):
+        self.label_right.configure(fg=self.color[color])
+        self.label_right.config(text=message)
+        self._set_progress(active)
+
+    def _set_progress(self, active):
+        if active != self._progress_active:
+            if active:
+                self.query_progress.start()
+            else:
+                self.query_progress.stop()
+            self._progress_active = active
+
     def _start_query(self, address, complement=None):
         self._invalidate_query()
         results = Queue()
@@ -265,7 +294,7 @@ class App:
                                  else self._quick_selection)
         self._query_with_complement = complement is not None
         self._pending_query = (address, results, complement)
-        self.label_right.config(text="Aguardando disponibilidade para consultar...")
+        self._query_status("Aguardando disponibilidade para consultar...", "warning", active=True)
         self._dispatch_pending_query()
         self._query_after_id = self.window.after(100, self._poll_query, results)
 
@@ -277,7 +306,7 @@ class App:
         if len(self._query_workers) < 2:
             worker = Thread(target=self._fetch_query, args=self._pending_query, daemon=True)
             self._pending_query = None
-            self.label_right.config(text="Consultando...")
+            self._query_status("Consultando...", "accent", active=True)
             worker.start()
             self._query_workers.append(worker)
 
@@ -305,9 +334,9 @@ class App:
 
         with_complement = self._query_with_complement
         selection = self._query_selection
-        self._invalidate_query()
+        self._invalidate_query(cancelled=False)
         if error is not None:
-            self.label_right.config(text="Não foi possível concluir a consulta.")
+            self._query_status("Não foi possível concluir a consulta.", "error")
         if with_complement:
             self._finish_quick_query(result, error, selection)
         elif error is not None:
@@ -316,9 +345,9 @@ class App:
         else:
             self._show_result(result, selection)
 
-    def _invalidate_query(self):
-        if (self._query_results is not None or self._result_lines is not None) and not self._closed:
-            self.label_right.config(text="Consulta cancelada.")
+    def _invalidate_query(self, cancelled=True):
+        if (self._query_results is not None or self._result_lines is not None) and not self._closed and cancelled:
+            self._query_status("Consulta cancelada.", "secondary")
         self._cancel_result()
         self._pending_query = None
         self._query_results = None
@@ -348,6 +377,7 @@ class App:
     def _close(self):
         if self._closed:
             return
+        self._set_progress(False)
         self._closed = True
         self._invalidate_query()
         self._close_quick_window()
@@ -355,6 +385,7 @@ class App:
 
     def _on_window_destroy(self, event):
         if event.widget is self.window:
+            self._progress_active = False
             self._closed = True
             self.field_toplevel = None
             self._quick_selection = None
@@ -413,7 +444,7 @@ class App:
             except ValueError as ex:
                 self.clear("text")
                 self.print_text(str(ex))
-                self.label_right.config(text="Entrada inválida.")
+                self._query_status("Entrada inválida.", "warning")
                 self._close_quick_window()
                 return
 
@@ -460,7 +491,7 @@ class App:
                                   else selection)
         empty = result is None or (isinstance(result, (dict, list, str)) and not result)
         final_status = "Nenhum resultado encontrado." if empty else "Consulta concluída."
-        self.label_right.config(text="Exibindo resultados...")
+        self._query_status("Exibindo resultados...", "accent", active=True)
         self._show_result_batch(self._result_generation, final_status)
 
     def _show_result_batch(self, generation, final_status):
@@ -475,7 +506,7 @@ class App:
             except StopIteration:
                 self._result_lines = None
                 self._result_selection = None
-                self.label_right.config(text=final_status)
+                self._query_status(final_status, "success" if final_status == "Consulta concluída." else "secondary")
                 return
             self.listbox_right.insert(END, line)
             # Cooperative budget: an individual line/insertion cannot be preempted.
